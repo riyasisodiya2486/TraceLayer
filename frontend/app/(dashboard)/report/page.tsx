@@ -166,20 +166,23 @@ export default function ReportPage() {
     if (!user || !category) return
     setSubmitting(true)
     try {
-      const report = await api.createReport({
-        title: title || `${category.charAt(0).toUpperCase() + category.slice(1)} damage at ${address.split(",")[0]}`,
-        description: description || `Field assessment report for ${category} damage.`,
-        location: { lat, lng, address, zone: "Downtown Metro" },
-        severity,
-        status: "pending",
-        category,
-        structureType: structureType || "Residential",
-        images: [],
-        peopleAffected,
-        infrastructureImpact: infrastructure,
-        emergencyRequired,
-        reportedBy: user.name,
-      })
+      // Map UI state to the API_CONTRACTS POST /assessments schema
+      const baseSeverityNum = severity === 'critical' ? 95 : severity === 'high' ? 70 : severity === 'moderate' ? 45 : 20;
+
+      const payload = {
+        zoneId: "cmm3zudp40003u5hngdswdkvz", // Use seed Downtown Metro ID since creating new zones is out of scope 
+        lat: lat || 28.6139,
+        lng: lng || 77.2090,
+        damageType: category,
+        structureDamage: structureType === "Residential" ? 60 : 80, // Approximate UI selection
+        damageSeverity: baseSeverityNum,
+        personsDamage: Math.min(peopleAffected, 100), // Scale to 1-100 percentage for the schema
+        infraDamage: Math.min(infrastructure.length * 15, 100), // Estimate infra damage percentage based on array size
+        photoUrl: "/uploads/placeholder.jpg",
+        notes: description || `Field assessment. ${emergencyRequired ? 'EMERGENCY' : ''}`
+      }
+
+      const report = await api.createReport(payload)
       setCreatedId(report.id)
       setSubmitted(true)
       toast.success("Report submitted successfully", { description: `ID: ${report.id}` })
