@@ -11,9 +11,9 @@ import { Shield, AlertTriangle, Eye, EyeOff } from "lucide-react"
 import { toast } from "sonner"
 
 const demoAccounts = [
-  { email: "admin@demo.com", role: "Admin", description: "Full system access" },
-  { email: "supervisor@demo.com", role: "Supervisor", description: "Team oversight and approvals" },
-  { email: "assessor@demo.com", role: "Field Assessor", description: "Report and assess damage" },
+  { email: "admin@dda.com", role: "Admin", description: "Full system access" },
+  { email: "super@dda.com", role: "Supervisor", description: "Team oversight and approvals" },
+  { email: "assessor1@dda.com", role: "Field Assessor", description: "Report and assess damage" },
 ]
 
 export default function LoginPage() {

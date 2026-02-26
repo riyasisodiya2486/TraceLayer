@@ -169,35 +169,19 @@ export const api = {
     infraImpact: { name: string; value: number }[]
     zoneComparison: { zone: string; critical: number; high: number; moderate: number; low: number }[]
   }> {
-    await delay(400)
-
-    const dayMap: Record<string, number> = {}
-    const sevMap: Record<string, number> = { critical: 0, high: 0, moderate: 0, low: 0 }
-    const catMap: Record<string, number> = {}
-    const infraMap: Record<string, number> = {}
-    const zoneMap: Record<string, Record<string, number>> = {}
-
-    reports.forEach((r) => {
-      const day = r.reportedAt.split("T")[0]
-      dayMap[day] = (dayMap[day] || 0) + 1
-      sevMap[r.severity]++
-      catMap[r.category] = (catMap[r.category] || 0) + 1
-      r.infrastructureImpact.forEach((inf) => {
-        infraMap[inf] = (infraMap[inf] || 0) + 1
-      })
-      const zone = r.location.zone || "Unknown"
-      if (!zoneMap[zone]) zoneMap[zone] = { critical: 0, high: 0, moderate: 0, low: 0 }
-      zoneMap[zone][r.severity]++
-    })
-
-    return {
-      incidentsByDay: Object.entries(dayMap)
-        .map(([date, count]) => ({ date, count }))
-        .sort((a, b) => a.date.localeCompare(b.date)),
-      severityDistribution: Object.entries(sevMap).map(([name, value]) => ({ name, value })),
-      categoryDistribution: Object.entries(catMap).map(([name, value]) => ({ name, value })),
-      infraImpact: Object.entries(infraMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
-      zoneComparison: Object.entries(zoneMap).map(([zone, data]) => ({ zone, ...data })),
+    try {
+      const data = await fetchAPI("/analytics/summary")
+      return data
+    } catch (err) {
+      console.error("Failed to fetch analytics:", err)
+      // Return empty structures if the endpoint fails
+      return {
+        incidentsByDay: [],
+        severityDistribution: [],
+        categoryDistribution: [],
+        infraImpact: [],
+        zoneComparison: [],
+      }
     }
   },
 }
