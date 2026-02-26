@@ -1,49 +1,40 @@
-version: '3.8'
-
+version: "3.9"
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: dda-postgres
-    restart: always
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: dda
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      POSTGRES_USER: dda
+      POSTGRES_PASSWORD: dda_secret
+      POSTGRES_DB: dda_db
+    ports: [ "5434:5432" ]
+    volumes: [ dda_pg_data:/var/lib/postgresql/data ]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d dda"]
+      test: [ "CMD-SHELL", "pg_isready -U dda" ]
       interval: 5s
       timeout: 5s
       retries: 5
 
   redis:
     image: redis:7-alpine
-    container_name: dda-redis
-    restart: always
-    ports:
-      - "6379:6379"
+    ports: [ "6379:6379" ]
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
 
   app:
-    build: 
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: dda-app
-    restart: always
-    ports:
-      - "3000:3000"
+    build: ./backend
+    ports: [ "4000:4000" ]
+    env_file: .env
     environment:
-      - PORT=3000
-      - DATABASE_URL=postgresql://postgres:password@postgres:5432/dda?schema=public
-      - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=supersecret123
+      DATABASE_URL: postgresql://dda:dda_secret@postgres:5432/dda_db
+      REDIS_URL: redis://redis:6379
+      AI_CONFIDENCE_THRESHOLD: "0.65"
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_started
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/src:/app/src
 
 volumes:
-  postgres_data:
+  dda_pg_data:

@@ -1,138 +1,164 @@
-# DDA Platform API Contracts
+# API Contracts
 
-## Base URL
-`http://localhost:3000`
+**Base URL:** `http://localhost:4000`
 
----
-
-## 🔐 Auth
+## Auth Routes
 
 ### `POST /auth/register`
-**Body**:
+**Body:**
 ```json
 {
-  "name": "Jane Assessor",
-  "email": "jane@example.com",
+  "name": "Test Admin",
+  "email": "admin@dda.com",
   "password": "password123",
-  "role": "ASSESSOR" // Optional, default is ASSESSOR. Valid: ADMIN | SUPERVISOR | ASSESSOR
+  "role": "ADMIN"
 }
 ```
-**Response (201)**:
+**Response (201):**
 ```json
 {
-  "token": "eyJhbG...",
-  "user": { "id": "...", "email": "jane@...", "name": "Jane", "role": "ASSESSOR", "createdAt": "..." }
-}
-```
-
-### `POST /auth/login`
-**Body**:
-```json
-{
-  "email": "jane@example.com",
-  "password": "password123"
-}
-```
-**Response (200)**: Same as register.
-
----
-
-## 📝 Assessments (Requires `Authorization: Bearer <token>`)
-
-### `GET /assessments`
-**Query Params**: `?zone=uuid&severity=high&page=1&limit=10`
-**Response (200)**: Array of Assessments.
-
-### `GET /assessments/:id`
-**Response (200)**: Single Assessment with populated `zone` and `user`.
-
-### `POST /assessments`
-**Body**:
-```json
-{
-  "zoneId": "uuid-of-zone",
-  "lat": 34.05,
-  "lng": -118.25,
-  "damageType": "high",
-  "severity": 85,
-  "structureDamage": 90,
-  "personsDamage": 40,
-  "infraDamage": 60,
-  "photoUrl": "/uploads/123.jpg",
-  "notes": "Building collapsed"
-}
-```
-**Response (201)**: Trigger server to create an assessment, computes `severityScore`, emits `newAssessment` WebSocket event.
-
-### `PATCH /assessments/:id/verify` (Admin/Supervisor Only)
-**Body**:
-```json
-{ "status": "VERIFIED" } // PENDING | VERIFIED | REJECTED
-```
-
----
-
-## 🧠 AI Integration
-
-### `POST /ai/classify`
-**Multipart Form-Data**:
-- `photo`: File buffer (jpg/png)
-
-**Response (200)**:
-```json
-{
-  "damageClass": "high",
-  "confidence": 0.89,
-  "photoUrl": "/uploads/1629...-photo.jpg"
-}
-```
-
----
-
-## 🗺️ Map & Analytics
-
-### `GET /map/heatmap`
-**Response (200)**: (Cached TTL 30s)
-```json
-{
-  "type": "FeatureCollection",
-  "features": [
-    {
-      "type": "Feature",
-      "geometry": { "type": "Point", "coordinates": [-118.25, 34.05] },
-      "properties": { "id": "...", "severityScore": 85, "damageType": "high" }
-    }
-  ]
-}
-```
-
-### `GET /analytics/summary`
-**Response (200)**: (Cached TTL 60s)
-```json
-{
-  "totalAssessments": 54,
-  "severityBreakdown": { "low": 10, "medium": 20, "high": 15, "critical": 9 },
-  "top5CriticalZones": [
-    { "zoneId": "...", "zoneName": "North District", "avgSeverity": 82.5 }
-  ],
-  "structuresByType": {
-    "residential": 10,
-    "commercial": 5
+  "token": "eyJhb...",
+  "user": {
+    "id": "cm...",
+    "email": "admin@dda.com",
+    "name": "Test Admin",
+    "role": "ADMIN",
+    "createdAt": "2023-10-10T..."
   }
 }
 ```
 
+### `POST /auth/login`
+**Body:**
+```json
+{
+  "email": "admin@dda.com",
+  "password": "password123"
+}
+```
+**Response (200):** Same as `/auth/register`
+
+### `GET /auth/me`
+**Header:** `Authorization: Bearer <token>`
+**Response (200):** User object (no password).
+
 ---
 
-## 🚨 Alerts
+## Upload Routes
 
-### `GET /alerts?limit=20`
-**Response (200)**: Array of Alert objects with populated `zone`.
+### `POST /uploads/photo`
+**Header:** `Authorization: Bearer <token>`
+**Body:** `multipart/form-data` with field `photo` (Max: 10MB)
+**Response (200):**
+```json
+{
+  "url": "/uploads/123456789-photo.jpg",
+  "filename": "123456789-photo.jpg"
+}
+```
 
 ---
 
-## 🔌 WebSocket Events (Socket.io)
-**Connect URL**: `http://localhost:3000`
-- **Listen**: `newAssessment` -> Yields full `Assessment` payload.
-- **Listen**: `alertFired` -> Yields `{ alertId, zone, severityScore, message, timestamp }`
-- **Listen**: `mapUpdate` -> Yields `{ type: 'invalidate' }` (Trigger map refetch)
+## Assessment Routes
+
+### `GET /assessments`
+**Header:** `Authorization: Bearer <token>`
+**Query Params:** `?page=1&limit=20&zone=id&status=PENDING&severity=high`
+**Response (200):**
+```json
+{
+  "data": [{ ...assessment Object... }],
+  "total": 50,
+  "page": 1,
+  "totalPages": 3
+}
+```
+
+### `POST /assessments`
+**Header:** `Authorization: Bearer <token>`
+**Body:**
+```json
+{
+  "zoneId": "cm...",
+  "lat": 28.6139,
+  "lng": 77.2090,
+  "damageType": "structural",
+  "structureDamage": 80,
+  "damageSeverity": 75,
+  "personsDamage": 0,
+  "infraDamage": 50,
+  "photoUrl": "/uploads/123.jpg",
+  "notes": "Building collapse"
+}
+```
+**Response (201):** Assessment object with calculated `severityScore`.
+
+### `PATCH /assessments/:id/verify`
+**Header:** `Authorization: Bearer <token>` (Admin/Supervisor only)
+**Body:** `{ "status": "VERIFIED" }`
+**Response (200):** Updated Assessment object.
+
+### `GET /assessments/stats/overview`
+**Header:** `Authorization: Bearer <token>`
+**Response (200):**
+```json
+{
+  "total": 100,
+  "pending": 40,
+  "verified": 50,
+  "rejected": 10
+}
+```
+
+---
+
+## WebSocket Connections
+**Client URL:** `ws://localhost:4000`
+**Connection:**
+```javascript
+import { io } from 'socket.io-client';
+const socket = io('http://localhost:4000', {
+  auth: { token: '<jwt>' }
+});
+```
+
+**Events emitted BY SERVER:**
+- `'newAssessment'`: Emits full Assessment object.
+- `'alertFired'`: Emits `{ alertId, zoneId, zoneName, severityScore, message, timestamp }`.
+- `'mapUpdate'`: Emits `{ type: 'invalidate' }`.
+
+**Events emitted BY CLIENT:**
+- `'subscribe:zone'`: Emits `{ zoneId }`.
+
+---
+
+## AI Recognition Routes
+
+### `POST /ai/classify`
+**Header:** `Authorization: Bearer <token>`
+**Body:** `multipart/form-data` with field `file` (image)
+**Model:** `openai/clip-vit-base-patch32` (Zero-shot NLP prompt matching, no fine-tuning)
+**Response (200):**
+```json
+{
+  "damageClass": "major-damage",
+  "classLabel": "Major Structural Damage",
+  "confidence": 0.8234,
+  "confidencePercent": 82,
+  "severityHint": 70,
+  "requiresReview": false,
+  "reviewMessage": null,
+  "allScores": {
+    "no-damage": 0.05,
+    "minor-damage": 0.1,
+    "major-damage": 0.8234,
+    "destroyed": 0.0266
+  },
+  "mode": "clip-zero-shot"
+}
+```
+
+### `GET /ai/status`
+**Header:** `Authorization: Bearer <token>`
+**Response (200):**
+Includes the runtime configuration and reviewer notes explaining confidence levels (Softmax probability over top predicted class) and support mechanisms (4 NLP text prompts representing the equal semantic classes).

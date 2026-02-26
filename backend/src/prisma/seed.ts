@@ -1,109 +1,130 @@
-import { PrismaClient, Role } from '@prisma/client';
+import { PrismaClient, Role, AssessmentStatus } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
 async function main() {
-    console.log('🌱 Starting database seed...');
+    console.log('🌱 Starting database seeding...');
+
+    // Clear existing data to avoid unique constraint errors during multiple runs
+    await prisma.alert.deleteMany({});
+    await prisma.assessment.deleteMany({});
+    await prisma.zone.deleteMany({});
+    await prisma.user.deleteMany({});
 
     // 1. Create Users
-    const password = await bcrypt.hash('password123', 10);
+    const hashedPassword = await bcrypt.hash('password123', 10);
+    const admin = await prisma.user.create({
+        data: {
+            name: 'System Admin',
+            email: 'admin@dda.com',
+            password: hashedPassword,
+            role: Role.ADMIN,
+        }
+    });
 
-    const admin = await prisma.user.upsert({
-        where: { email: 'admin@dda.local' },
-        update: {},
-        create: { email: 'admin@dda.local', name: 'Admin User', password, role: Role.ADMIN },
+    const assessor = await prisma.user.create({
+        data: {
+            name: 'Field Assessor 1',
+            email: 'assessor1@dda.com',
+            password: hashedPassword,
+            role: Role.ASSESSOR,
+        }
     });
-    const supervisor = await prisma.user.upsert({
-        where: { email: 'supervisor@dda.local' },
-        update: {},
-        create: { email: 'supervisor@dda.local', name: 'Supervisor User', password, role: Role.SUPERVISOR },
+
+    const supervisor = await prisma.user.create({
+        data: {
+            name: 'Supervisor',
+            email: 'super@dda.com',
+            password: hashedPassword,
+            role: Role.SUPERVISOR,
+        }
     });
-    const assessor = await prisma.user.upsert({
-        where: { email: 'assessor@dda.local' },
-        update: {},
-        create: { email: 'assessor@dda.local', name: 'Field Assessor', password, role: Role.ASSESSOR },
-    });
-    console.log('✅ Users created.');
+
+    console.log(`✅ Created users: ${admin.email}, ${assessor.email}, ${supervisor.email}`);
 
     // 2. Create Zones
-    const zonesToCreate = [
-        { name: 'North District', lat: 34.0522, lng: -118.2437, description: 'Mountainous area' },
-        { name: 'South Bay', lat: 33.8358, lng: -118.3406, description: 'Coastal region' },
-        { name: 'East Valley', lat: 34.1856, lng: -118.3090, description: 'Urban sprawl' }
-    ];
-    const zones = [];
-    for (const z of zonesToCreate) {
-        const existing = await prisma.zone.findFirst({ where: { name: z.name } });
-        if (!existing) {
-            zones.push(await prisma.zone.create({ data: z }));
-        } else {
-            zones.push(existing);
-        }
+    const zones = await Promise.all([
+        prisma.zone.create({ data: { name: 'Zone Alpha', lat: 28.6139, lng: 77.2090, description: 'Downtown high-risk zone' } }),
+        prisma.zone.create({ data: { name: 'Zone Bravo', lat: 28.7041, lng: 77.1025, description: 'Flood prone residential' } }),
+        prisma.zone.create({ data: { name: 'Zone Charlie', lat: 28.5355, lng: 77.3910, description: 'Heavy machinery and infrastructure' } }),
+    ]);
+    console.log(`✅ Created ${zones.length} zones`);
+
+    const jitter = (n: number) => n + (Math.random() * 0.01 - 0.005);
+    const mockAssessments: any[] = [];
+
+    // Helper to calculate severity
+    const calc = (s: number, d: number, p: number, i: number) => Math.round((s * 0.30) + (d * 0.35) + (p * 0.20) + (i * 0.15));
+
+    // 5 Critical
+    for (let i = 0; i < 5; i++) {
+        mockAssessments.push({
+            zoneId: zones[i % 3].id, userId: assessor.id, lat: jitter(zones[i % 3].lat), lng: jitter(zones[i % 3].lng), damageType: 'Structural',
+            structureDamage: 90, damageSeverity: 90, personsDamage: 85, infraDamage: 80,
+            severityScore: calc(90, 90, 85, 80), notes: 'Building partially collapsed, major risk', status: AssessmentStatus.PENDING
+        });
     }
-    console.log(`✅ ${zones.length} Zones created.`);
 
-    // 3. Create Assessments (~20)
-    const users = [admin, supervisor, assessor];
-    const classes = ['low', 'medium', 'high', 'critical'];
-    let highSeverityCount = 0;
+    // 6 High
+    for (let i = 0; i < 6; i++) {
+        mockAssessments.push({
+            zoneId: zones[i % 3].id, userId: assessor.id, lat: jitter(zones[i % 3].lat), lng: jitter(zones[i % 3].lng), damageType: 'Flooding',
+            structureDamage: 70, damageSeverity: 72, personsDamage: 60, infraDamage: 65,
+            severityScore: calc(70, 72, 60, 65), notes: 'Water levels rising rapidly.', status: AssessmentStatus.VERIFIED
+        });
+    }
 
-    for (let i = 0; i < 20; i++) {
-        const zone = zones[i % zones.length];
-        const user = users[i % users.length];
+    // 6 Medium
+    for (let i = 0; i < 6; i++) {
+        mockAssessments.push({
+            zoneId: zones[i % 3].id, userId: assessor.id, lat: jitter(zones[i % 3].lat), lng: jitter(zones[i % 3].lng), damageType: 'Fire',
+            structureDamage: 45, damageSeverity: 48, personsDamage: 35, infraDamage: 40,
+            severityScore: calc(45, 48, 35, 40), notes: 'Small fire contained but smoke damage present.', status: AssessmentStatus.PENDING
+        });
+    }
 
-        // Mix severities
-        let structureDamage = Math.floor(Math.random() * 100);
-        let severity = Math.floor(Math.random() * 100);
-        let personsDamage = Math.floor(Math.random() * 100);
-        let infraDamage = Math.floor(Math.random() * 100);
+    // 3 Low
+    for (let i = 0; i < 3; i++) {
+        mockAssessments.push({
+            zoneId: zones[i % 3].id, userId: assessor.id, lat: jitter(zones[i % 3].lat), lng: jitter(zones[i % 3].lng), damageType: 'Electrical',
+            structureDamage: 15, damageSeverity: 18, personsDamage: 10, infraDamage: 12,
+            severityScore: calc(15, 18, 10, 12), notes: 'Power lines down, no structural issues.', status: AssessmentStatus.VERIFIED
+        });
+    }
 
-        // Force at least 5 criticals
-        if (highSeverityCount < 5) {
-            structureDamage = 90 + Math.random() * 10;
-            severity = 90 + Math.random() * 10;
-            personsDamage = 90 + Math.random() * 10;
-            infraDamage = 90 + Math.random() * 10;
-        }
+    for (const a of mockAssessments) {
+        await prisma.assessment.create({ data: a });
+    }
+    console.log(`✅ Created ${mockAssessments.length} assessments`);
 
-        const severityScore = (structureDamage * 0.30) + (severity * 0.35) + (personsDamage * 0.20) + (infraDamage * 0.15);
-        if (severityScore > 70) highSeverityCount++;
-
-        const assessment = await prisma.assessment.create({
-            data: {
-                zoneId: zone.id,
-                userId: user.id,
-                lat: zone.lat + (Math.random() * 0.01),
-                lng: zone.lng + (Math.random() * 0.01),
-                damageType: classes[Math.floor(Math.random() * classes.length)],
-                severityScore,
-                structureDamage,
-                personsDamage,
-                infraDamage,
-                photoUrl: `/uploads/sample-${i}.jpg`,
-                notes: `Sample assessment ${i} for area ${zone.name}`,
-                status: severityScore > 70 ? 'VERIFIED' : 'PENDING'
-            }
+    // 4. Create Alerts (Triggered from High Severity Assessments)
+    const alertData = mockAssessments.slice(0, 5); // The 5 critical ones
+    for (const [idx, a] of alertData.entries()) {
+        const zone = zones.find(z => z.id === a.zoneId);
+        const assessmentEntity = await prisma.assessment.findFirst({
+            where: { zoneId: a.zoneId, severityScore: a.severityScore },
+            skip: idx // Naive offset since we just created them sequentially
         });
 
-        // 4. Create Pre-fired Alerts
-        if (severityScore > 70) {
+        if (assessmentEntity) {
             await prisma.alert.create({
                 data: {
-                    assessmentId: assessment.id,
-                    zoneId: zone.id,
-                    severityScore,
-                    message: `SEED ALERT: High severity damage reported in zone ${zone.name} (Score: ${severityScore.toFixed(2)})`
+                    assessmentId: assessmentEntity.id, zoneId: a.zoneId, severityScore: a.severityScore,
+                    message: `CRITICAL: High severity (${a.severityScore}) damage reported in ${zone?.name}.`
                 }
             });
         }
     }
-    console.log(`✅ Assessments and Alerts generated.`);
+    const finalAlertsCount = await prisma.alert.count();
+    console.log(`✅ Created ${finalAlertsCount} alerts`);
+
+    console.log('🌱 Database seeding completed successfully.');
 }
 
 main()
     .catch((e) => {
-        console.error(e);
+        console.error('❌ Seeding failed:', e);
         process.exit(1);
     })
     .finally(async () => {

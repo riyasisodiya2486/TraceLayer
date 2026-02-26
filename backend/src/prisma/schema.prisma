@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "debian-openssl-1.1.x"]
 }
 
 datasource db {
@@ -20,17 +21,17 @@ enum AssessmentStatus {
 }
 
 model User {
-  id          String       @id @default(uuid())
-  email       String       @unique
+  id          String   @id @default(cuid())
+  email       String   @unique
   password    String
   name        String
-  role        Role         @default(ASSESSOR)
-  createdAt   DateTime     @default(now())
+  role        Role     @default(ASSESSOR)
+  createdAt   DateTime @default(now())
   assessments Assessment[]
 }
 
 model Zone {
-  id          String       @id @default(uuid())
+  id          String   @id @default(cuid())
   name        String
   lat         Float
   lng         Float
@@ -40,34 +41,32 @@ model Zone {
 }
 
 model Assessment {
-  id              String           @id @default(uuid())
-  zoneId          String
-  userId          String
-  lat             Float
-  lng             Float
-  damageType      String
-  severityScore   Float
-  structureDamage Int
-  personsDamage   Int
-  infraDamage     Int
-  photoUrl        String?
-  notes           String?
-  status          AssessmentStatus @default(PENDING)
-  createdAt       DateTime         @default(now())
-
-  zone  Zone   @relation(fields: [zoneId], references: [id])
-  user  User   @relation(fields: [userId], references: [id])
-  Alert Alert[]
+  id               String           @id @default(cuid())
+  zoneId           String
+  userId           String
+  lat              Float
+  lng              Float
+  damageType       String
+  severityScore    Float            @default(0)
+  structureDamage  Float            @default(0)
+  personsDamage    Float            @default(0)
+  infraDamage      Float            @default(0)
+  photoUrl         String?
+  notes            String?
+  status           AssessmentStatus @default(PENDING)
+  createdAt        DateTime         @default(now())
+  zone             Zone             @relation(fields: [zoneId], references: [id])
+  user             User             @relation(fields: [userId], references: [id])
+  alerts           Alert[]
 }
 
 model Alert {
-  id            String   @id @default(uuid())
-  assessmentId  String
-  zoneId        String
-  severityScore Float
-  message       String
-  createdAt     DateTime @default(now())
-
-  assessment Assessment @relation(fields: [assessmentId], references: [id])
-  zone       Zone       @relation(fields: [zoneId], references: [id])
+  id             String     @id @default(cuid())
+  assessmentId   String
+  zoneId         String
+  severityScore  Float
+  message        String
+  createdAt      DateTime   @default(now())
+  assessment     Assessment @relation(fields: [assessmentId], references: [id])
+  zone           Zone       @relation(fields: [zoneId], references: [id])
 }

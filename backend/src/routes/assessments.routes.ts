@@ -1,91 +1,98 @@
 import { Router } from 'express';
-import { prisma } from '../prisma/client';
-import { requireAuth, requireRole } from '../middleware/auth.middleware';
 import { z } from 'zod';
-import { AnalyticsService } from '../services/analytics.service';
-import { getIO } from '../ws/socket.gateway';
-import { redisPublisher as pub, CHANNELS } from '../services/alert.service';
+import { PrismaClient, AssessmentStatus, Role } from '@prisma/client';
+import { requireAuth, requireRole, AuthRequest } from '../middleware/auth.middleware';
+import { calculateSeverityScore } from '../utils/severity';
+import { redisClient } from '../utils/redis';
 
-export const assessmentsRouter = Router();
+const router = Router();
+const prisma = new PrismaClient();
 
 const createAssessmentSchema = z.object({
     zoneId: z.string(),
     lat: z.number(),
     lng: z.number(),
     damageType: z.string(),
-    severity: z.number().min(0).max(100), // maps to damageSeverity in calculation
-    structureDamage: z.number().min(0).max(100).default(0),
-    personsDamage: z.number().min(0).max(100).default(0),
-    infraDamage: z.number().min(0).max(100).default(0),
+    structureDamage: z.number().min(0).max(100),
+    damageSeverity: z.number().min(0).max(100),
+    personsDamage: z.number().min(0).max(100),
+    infraDamage: z.number().min(0).max(100),
     photoUrl: z.string().optional(),
     notes: z.string().optional()
 });
 
-const patchAssessmentSchema = z.object({
-    status: z.enum(['PENDING', 'VERIFIED', 'REJECTED'])
+router.get('/stats/overview', requireAuth, async (req, res, next) => {
+    try {
+        const total = await prisma.assessment.count();
+        const pending = await prisma.assessment.count({ where: { status: 'PENDING' } });
+        const verified = await prisma.assessment.count({ where: { status: 'VERIFIED' } });
+        const rejected = await prisma.assessment.count({ where: { status: 'REJECTED' } });
+
+        res.json({ total, pending, verified, rejected });
+    } catch (err) {
+        next(err);
+    }
 });
 
-const calculateSeverity = (structure: number, severity: number, persons: number, infra: number) => {
-    return (structure * 0.30) + (severity * 0.35) + (persons * 0.20) + (infra * 0.15);
-};
-
-// GET /assessments ?zone&severity&page -> paginated Assessment[]
-// Integration point: Frontend Engineer 1 (Dashboard) should call this to populate the main table
-assessmentsRouter.get('/', requireAuth, async (req, res, next) => {
+router.get('/', requireAuth, async (req, res, next) => {
     try {
-        const { zone, severity, page = '1', limit = '10' } = req.query;
+        const page = parseInt(req.query.page as string) || 1;
+        const limit = parseInt(req.query.limit as string) || 20;
+        const skip = (page - 1) * limit;
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const where: any = {};
-        if (zone) where.zoneId = String(zone);
-        if (severity) {
-            if (severity === 'low') where.severityScore = { lte: 30 };
-            if (severity === 'medium') where.severityScore = { gt: 30, lte: 70 };
-            if (severity === 'high') where.severityScore = { gt: 70, lte: 90 };
-            if (severity === 'critical') where.severityScore = { gt: 90 };
+        if (req.query.zone) where.zoneId = req.query.zone;
+        if (req.query.status) where.status = req.query.status;
+        if (req.query.severity) {
+            const sev = req.query.severity as string;
+            if (sev === 'low') where.severityScore = { lt: 35 };
+            else if (sev === 'medium') where.severityScore = { gte: 35, lt: 60 };
+            else if (sev === 'high') where.severityScore = { gte: 60, lt: 80 };
+            else if (sev === 'critical') where.severityScore = { gte: 80 };
         }
 
-        const take = parseInt(String(limit), 10);
-        const skip = (parseInt(String(page), 10) - 1) * take;
+        const [data, total] = await Promise.all([
+            prisma.assessment.findMany({
+                where, skip, take: limit,
+                orderBy: { createdAt: 'desc' },
+                include: { zone: true, user: { select: { name: true, email: true } } }
+            }),
+            prisma.assessment.count({ where })
+        ]);
 
-        const assessments = await prisma.assessment.findMany({
-            where,
-            take,
-            skip,
-            orderBy: { createdAt: 'desc' }
-        });
-
-        res.json(assessments);
-    } catch (e) {
-        next(e);
+        res.json({ data, total, page, totalPages: Math.ceil(total / limit) });
+    } catch (err) {
+        next(err);
     }
 });
 
-// GET /assessments/:id -> Assessment
-assessmentsRouter.get('/:id', requireAuth, async (req, res, next) => {
+router.get('/:id', requireAuth, async (req, res, next) => {
     try {
         const assessment = await prisma.assessment.findUnique({
-            where: { id: req.params.id as string },
-            include: { zone: true, user: { select: { id: true, name: true, role: true } } }
+            where: { id: req.params.id },
+            include: { zone: true, user: { select: { id: true, name: true, email: true, role: true } } }
         });
-        if (!assessment) return res.status(404).json({ error: 'Not found' });
+        if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
         res.json(assessment);
-    } catch (e) {
-        next(e);
+    } catch (err) {
+        next(err);
     }
 });
 
-// POST /assessments
-// Integration point: Frontend Engineer 2 (Form) should call this after Ai classification
-assessmentsRouter.post('/', requireAuth, async (req, res, next) => {
+router.post('/', requireAuth, async (req: AuthRequest, res, next) => {
     try {
         const data = createAssessmentSchema.parse(req.body);
-        const severityScore = calculateSeverity(data.structureDamage, data.severity, data.personsDamage, data.infraDamage);
+        const severityScore = calculateSeverityScore({
+            structureDamage: data.structureDamage,
+            damageSeverity: data.damageSeverity,
+            personsDamage: data.personsDamage,
+            infraDamage: data.infraDamage
+        });
 
         const assessment = await prisma.assessment.create({
             data: {
                 zoneId: data.zoneId,
-                userId: (req as any).user!.userId,
+                userId: req.user!.id,
                 lat: data.lat,
                 lng: data.lng,
                 damageType: data.damageType,
@@ -98,37 +105,28 @@ assessmentsRouter.post('/', requireAuth, async (req, res, next) => {
             }
         });
 
-        // Websocket Emit
-        const io = getIO();
-        io.emit('newAssessment', assessment);
-
-        // Redis PubSub
-        pub.publish(CHANNELS.ASSESSMENT_CREATED, JSON.stringify(assessment));
-
-        // Cache invalidation
-        await AnalyticsService.invalidateMapCache();
-        io.emit('mapUpdate', { type: 'invalidate' });
-
+        await redisClient.del('map:heatmap');
+        await redisClient.del('analytics:summary');
+        redisClient.publish('ASSESSMENT_CREATED', JSON.stringify(assessment));
         res.status(201).json(assessment);
-    } catch (e) {
-        next(e);
+    } catch (err) {
+        next(err);
     }
 });
 
-// PATCH /assessments/:id/verify
-assessmentsRouter.patch('/:id/verify', requireAuth, requireRole(['ADMIN', 'SUPERVISOR']), async (req, res, next) => {
+router.patch('/:id/verify', requireAuth, requireRole(Role.ADMIN, Role.SUPERVISOR), async (req, res, next) => {
     try {
-        const data = patchAssessmentSchema.parse(req.body);
+        const { status } = z.object({ status: z.enum([AssessmentStatus.VERIFIED, AssessmentStatus.REJECTED]) }).parse(req.body);
+
         const assessment = await prisma.assessment.update({
-            where: { id: req.params.id as string },
-            data: { status: data.status as any }
+            where: { id: req.params.id },
+            data: { status }
         });
 
-        // Also invalidate cache since stats might change based on verification
-        await AnalyticsService.invalidateMapCache();
-
         res.json(assessment);
-    } catch (e) {
-        next(e);
+    } catch (err) {
+        next(err);
     }
 });
+
+export default router;

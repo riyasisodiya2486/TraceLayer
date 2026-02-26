@@ -1,64 +1,43 @@
-import Redis from 'ioredis';
-import { env } from '../config/env';
-import { prisma } from '../prisma/client';
-import { getIO } from '../ws/socket.gateway';
-import { Assessment } from '@prisma/client';
+import { PrismaClient, Assessment } from '@prisma/client';
+import { emitAlertFired } from '../ws/socket.gateway';
 
-export const redisPublisher = new Redis(env.REDIS_URL);
-export const redisSubscriber = new Redis(env.REDIS_URL);
-export const redisCache = new Redis(env.REDIS_URL);
+const prisma = new PrismaClient();
 
-redisSubscriber.on('error', (err) => console.error('Redis Subscriber Error:', err));
-redisPublisher.on('error', (err) => console.error('Redis Publisher Error:', err));
-redisCache.on('error', (err) => console.error('Redis Cache Error:', err));
+// In a real application, you might do advanced geospatial or historical checks.
+// Alert thresholds
+// Threshold: 70+ = HIGH alert, 80+ = URGENT, 90+ = CRITICAL
+const ALERT_THRESHOLD = 70;
 
-export const CHANNELS = {
-    ASSESSMENT_CREATED: 'ASSESSMENT_CREATED',
-    MAP_INVALIDATED: 'MAP_INVALIDATED'
-};
+export async function processNewAssessment(assessment: Assessment) {
+    try {
+        if (assessment.severityScore >= ALERT_THRESHOLD) {
+            const zone = await prisma.zone.findUnique({ where: { id: assessment.zoneId } });
+            const zoneName = zone ? zone.name : 'Unknown Zone';
 
-export class AlertService {
-    static init() {
-        redisSubscriber.subscribe(CHANNELS.ASSESSMENT_CREATED, (err, count) => {
-            if (err) {
-                console.error('❌ Failed to subscribe to alerts channel:', err);
-            } else {
-                console.log(`✅ Subscribed to ${count} Redis channels`);
-            }
-        });
+            const alertStr = `CRITICAL: High severity (${assessment.severityScore}) damage reported in ${zoneName}.`;
 
-        redisSubscriber.on('message', async (channel, message) => {
-            if (channel === CHANNELS.ASSESSMENT_CREATED) {
-                await this.handleNewAssessment(JSON.parse(message));
-            }
-        });
-    }
+            const alert = await prisma.alert.create({
+                data: {
+                    assessmentId: assessment.id,
+                    zoneId: assessment.zoneId,
+                    severityScore: assessment.severityScore,
+                    message: alertStr
+                }
+            });
 
-    static async handleNewAssessment(assessment: Assessment) {
-        try {
-            if (assessment.severityScore > 70) {
-                const alert = await prisma.alert.create({
-                    data: {
-                        assessmentId: assessment.id,
-                        zoneId: assessment.zoneId,
-                        severityScore: assessment.severityScore,
-                        message: `CRITICAL ALERT: High severity damage reported in zone ${assessment.zoneId} (Score: ${assessment.severityScore})`,
-                    }
-                });
+            console.log(`🚨 ALERT TRIGGERED: ${alertStr}`);
 
-                const io = getIO();
-                io.emit('alertFired', {
-                    alertId: alert.id,
-                    zone: assessment.zoneId, // Integration point: FE Dashboard needs to listen to this
-                    severityScore: alert.severityScore,
-                    message: alert.message,
-                    timestamp: alert.createdAt
-                });
-
-                console.log(`🚨 Alert created and emitted for assessment ${assessment.id}`);
-            }
-        } catch (e) {
-            console.error('❌ Error processing alert from assessment:', e);
+            // Broadcast to all connected clients
+            emitAlertFired({
+                alertId: alert.id,
+                zoneId: alert.zoneId,
+                zoneName,
+                severityScore: assessment.severityScore,
+                message: alert.message,
+                timestamp: alert.createdAt
+            });
         }
+    } catch (error) {
+        console.error('Error processing assessment for alerts:', error);
     }
 }

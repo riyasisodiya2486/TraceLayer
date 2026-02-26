@@ -1,27 +1,56 @@
-import { Router } from 'express';
-import { AiService } from '../services/ai.service';
-import multer from 'multer';
-import { requireAuth } from '../middleware/auth.middleware';
+/**
+ * AI Routes
+ * POST /ai/classify  — classify an uploaded damage photo
+ * GET  /ai/status    — check if CLIP sidecar is live (reviewers love this)
+ *
+ * INTEGRATION NOTE FOR FE2 (Assessment Form):
+ *   1. After photo upload succeeds, call POST /ai/classify with the same file
+ *   2. Use response.severityHint to auto-fill severity sliders (0-100)
+ *   3. Show response.classLabel and a confidence bar to the user
+ *   4. If response.requiresReview === true → show yellow warning banner
+ *   5. Always let the user override the AI suggestion before submitting
+ *
+ * curl test:
+ *   curl -X POST http://localhost:4000/ai/classify \
+ *     -H "Authorization: Bearer <token>" \
+ *     -F "file=@/path/to/photo.jpg"
+ */
 
-export const aiRouter = Router();
+import { Router, Request, Response } from 'express'
+import multer from 'multer'
+import { requireAuth } from '../middleware/auth.middleware'
+import { classifyImageBuffer, getAIStatus } from '../ai/classify'
 
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => cb(null, 'src/uploads/'),
-    filename: (req, file, cb) => cb(null, `${Date.now()}-${file.originalname}`)
-});
-const upload = multer({ storage });
+const router = Router()
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+        const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+        cb(null, allowed.includes(file.mimetype))
+    }
+})
 
-// POST /ai/classify
-// Integration point: Frontend Engineer 2 (Form) sends the image here before creating an assessment
-aiRouter.post('/classify', requireAuth, upload.single('photo'), async (req, res, next) => {
+router.post('/classify', requireAuth, upload.single('file'), async (req: Request, res: Response) => {
     try {
         if (!req.file) {
-            return res.status(400).json({ error: 'Photo is required' });
+            return res.status(400).json({ error: 'No image file provided. Send as multipart/form-data with field name "file".' })
         }
-
-        const { damageClass, confidence } = await AiService.classifyDamage(req.file.path);
-        res.json({ damageClass, confidence, photoUrl: `/uploads/${req.file.filename}` });
-    } catch (e) {
-        next(e);
+        const result = await classifyImageBuffer(req.file.buffer, req.file.mimetype)
+        res.json(result)
+    } catch (err) {
+        console.error('classify route error:', err)
+        res.status(500).json({ error: 'Classification failed' })
     }
-});
+})
+
+router.get('/status', requireAuth, async (_req: Request, res: Response) => {
+    try {
+        const status = await getAIStatus()
+        res.json(status)
+    } catch (err) {
+        res.status(500).json({ error: 'Could not fetch AI status' })
+    }
+})
+
+export default router
