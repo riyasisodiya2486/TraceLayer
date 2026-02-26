@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import { api } from "@/lib/api"
+import { useSocket } from "@/hooks/useSocket"
 import { KPICard } from "@/components/kpi-card"
 import { SeverityDistributionChart, IncidentTrendChart, CategoryDistributionChart, InfraImpactChart } from "@/components/charts/dashboard-charts"
 import { RecentReportsTable } from "@/components/recent-reports-table"
@@ -21,20 +22,41 @@ export default function DashboardPage() {
   const [analytics, setAnalytics] = useState<Awaited<ReturnType<typeof api.getAnalytics>> | null>(null)
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    async function load() {
-      const [s, r, a] = await Promise.all([
-        api.getDashboardStats(),
-        api.getReports({ limit: 8 }),
-        api.getAnalytics(),
-      ])
-      setStats(s)
-      setReports(r.data)
-      setAnalytics(a)
-      setLoading(false)
-    }
-    load()
+  const load = useCallback(async () => {
+    const [s, r, a] = await Promise.all([
+      api.getDashboardStats(),
+      api.getReports({ limit: 8 }),
+      api.getAnalytics(),
+    ])
+    setStats(s)
+    setReports(r.data)
+    setAnalytics(a)
+    setLoading(false)
   }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const socket = useSocket()
+
+  useEffect(() => {
+    if (!socket) return
+
+    const handleUpdate = () => {
+      load()
+    }
+
+    socket.on("newAssessment", handleUpdate)
+    socket.on("alertFired", handleUpdate)
+    socket.on("mapUpdate", handleUpdate)
+
+    return () => {
+      socket.off("newAssessment", handleUpdate)
+      socket.off("alertFired", handleUpdate)
+      socket.off("mapUpdate", handleUpdate)
+    }
+  }, [socket, load])
 
   if (loading || !stats || !analytics) {
     return (

@@ -4,14 +4,14 @@ import { useEffect, useState, useRef, useCallback } from "react"
 import { api } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
-import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  Filter, X, MapPin, AlertTriangle, Users,
-  ChevronLeft, ChevronRight,
+  Filter,
+  X,
+  MapPin,
+  AlertTriangle,
+  Users,
+  ChevronLeft,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { DisasterReport, Facility } from "@/types"
@@ -25,14 +25,6 @@ const severityColor: Record<string, string> = {
   low: "#22c55e",
 }
 
-const facilityIcons: Record<string, typeof Hospital> = {
-  hospital: Hospital,
-  fire_station: Flame,
-  police: ShieldCheck,
-  shelter: Home,
-  command_center: Radio,
-}
-
 export default function MapPage() {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstance = useRef<L.Map | null>(null)
@@ -44,16 +36,18 @@ export default function MapPage() {
   const [selected, setSelected] = useState<DisasterReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-
-  // Filters
-  const [sevFilter, setSevFilter] = useState<string>("all")
-  const [catFilter, setCatFilter] = useState<string>("all")
   const [showFacilities, setShowFacilities] = useState(true)
-  const [showHeatmap, setShowHeatmap] = useState(false)
+
+  /* =========================
+     LOAD DATA
+  ========================= */
 
   useEffect(() => {
     async function load() {
-      const [r, f] = await Promise.all([api.getReports({ limit: 30 }), api.getFacilities()])
+      const [r, f] = await Promise.all([
+        api.getReports({ limit: 30 }),
+        api.getFacilities(),
+      ])
       setReports(r.data)
       setFacilities(f)
       setLoading(false)
@@ -61,37 +55,50 @@ export default function MapPage() {
     load()
   }, [])
 
-  const filteredReports = reports.filter((r) => {
-    if (sevFilter !== "all" && r.severity !== sevFilter) return false
-    if (catFilter !== "all" && r.category !== catFilter) return false
-    return true
-  })
+  /* =========================
+     RENDER REPORT MARKERS
+  ========================= */
 
   const renderMarkers = useCallback(async () => {
     if (!mapInstance.current) return
     const L = (await import("leaflet")).default
 
-    // Clear old markers
     markersRef.current.forEach((m) => m.remove())
     markersRef.current = []
 
-    filteredReports.forEach((report) => {
+    reports.forEach((report) => {
       const color = severityColor[report.severity] || "#6366f1"
-      const marker = L.circleMarker([report.location.lat, report.location.lng], {
-        radius: report.severity === "critical" ? 10 : report.severity === "high" ? 8 : 6,
-        fillColor: color,
-        color: "white",
-        weight: 2,
-        fillOpacity: 0.8,
-      }).addTo(mapInstance.current!)
+
+      const marker = L.circleMarker(
+        [report.location.lat, report.location.lng],
+        {
+          radius:
+            report.severity === "critical"
+              ? 10
+              : report.severity === "high"
+              ? 8
+              : 6,
+          fillColor: color,
+          color: "white",
+          weight: 2,
+          fillOpacity: 0.8,
+        }
+      ).addTo(mapInstance.current!)
 
       marker.on("click", () => setSelected(report))
-      marker.bindTooltip(`${report.id}: ${report.title}`, { direction: "top", offset: [0, -8] })
+      marker.bindTooltip(`${report.id}: ${report.title}`, {
+        direction: "top",
+        offset: [0, -8],
+      })
+
       markersRef.current.push(marker)
     })
-  }, [filteredReports])
+  }, [reports])
 
-  // Facility markers
+  /* =========================
+     RENDER FACILITIES
+  ========================= */
+
   const renderFacilities = useCallback(async () => {
     if (!mapInstance.current) return
     const L = (await import("leaflet")).default
@@ -105,37 +112,55 @@ export default function MapPage() {
       const icon = L.divIcon({
         className: "",
         html: `<div style="background:white;border-radius:8px;padding:4px;box-shadow:0 2px 8px rgba(0,0,0,0.15);display:flex;align-items:center;justify-content:center;width:28px;height:28px;">
-          <span style="font-size:14px;">${f.type === "hospital" ? "H" : f.type === "fire_station" ? "F" : f.type === "police" ? "P" : f.type === "shelter" ? "S" : "C"}</span>
+          <span style="font-size:14px;">${
+            f.type === "hospital"
+              ? "H"
+              : f.type === "fire_station"
+              ? "F"
+              : f.type === "police"
+              ? "P"
+              : f.type === "shelter"
+              ? "S"
+              : "C"
+          }</span>
         </div>`,
         iconSize: [28, 28],
         iconAnchor: [14, 14],
       })
 
-      const marker = L.marker([f.location.lat, f.location.lng], { icon }).addTo(mapInstance.current!)
-      marker.bindTooltip(`${f.name} (${f.type.replace("_", " ")})`, { direction: "top" })
+      const marker = L.marker([f.location.lat, f.location.lng], {
+        icon,
+      }).addTo(mapInstance.current!)
+
+      marker.bindTooltip(`${f.name} (${f.type.replace("_", " ")})`, {
+        direction: "top",
+      })
+
       facilityMarkersRef.current.push(marker)
     })
   }, [facilities, showFacilities])
+
+  /* =========================
+     INIT MAP
+  ========================= */
 
   useEffect(() => {
     if (loading || !mapRef.current || mapInstance.current) return
 
     async function init() {
       const L = (await import("leaflet")).default
-      await import("leaflet/dist/leaflet.css")
 
-      if (!mapRef.current) return
-
-      const map = L.map(mapRef.current, {
+      const map = L.map(mapRef.current!, {
         zoomControl: false,
         attributionControl: false,
-      }).setView([34.05, -118.25], 11)
+      })
 
       L.control.zoom({ position: "bottomright" }).addTo(map)
 
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-        maxZoom: 19,
-      }).addTo(map)
+      L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+        { maxZoom: 19 }
+      ).addTo(map)
 
       mapInstance.current = map
     }
@@ -150,6 +175,22 @@ export default function MapPage() {
     }
   }, [loading])
 
+  /* =========================
+     AUTO-FIT TO REPORTS
+  ========================= */
+
+  useEffect(() => {
+    if (!mapInstance.current || reports.length === 0) return
+
+    import("leaflet").then((LModule) => {
+      const L = LModule.default
+      const bounds = L.latLngBounds(
+        reports.map((r) => [r.location.lat, r.location.lng])
+      )
+      mapInstance.current!.fitBounds(bounds, { padding: [40, 40] })
+    })
+  }, [reports])
+
   useEffect(() => {
     if (mapInstance.current) renderMarkers()
   }, [renderMarkers])
@@ -157,6 +198,10 @@ export default function MapPage() {
   useEffect(() => {
     if (mapInstance.current) renderFacilities()
   }, [renderFacilities])
+
+  /* =========================
+     LOADING
+  ========================= */
 
   if (loading) {
     return (
@@ -166,143 +211,74 @@ export default function MapPage() {
     )
   }
 
+  /* =========================
+     UI
+  ========================= */
+
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] lg:h-[calc(100vh-3.5rem)] relative overflow-hidden">
-      {/* Sidebar */}
-      <div className={cn(
-        "absolute lg:relative z-20 h-full bg-card border-r border-border transition-all duration-300 flex flex-col",
-        sidebarOpen ? "w-72" : "w-0 overflow-hidden border-0"
-      )}>
-        <div className="p-4 border-b border-border flex items-center justify-between shrink-0">
+    <div className="flex h-[calc(100vh-3.5rem)] relative overflow-hidden">
+      <div
+        className={cn(
+          "absolute lg:relative z-20 h-full bg-card border-r transition-all duration-300 flex flex-col",
+          sidebarOpen ? "w-72" : "w-0 overflow-hidden border-0"
+        )}
+      >
+        <div className="p-4 border-b flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Filter className="h-4 w-4 text-muted-foreground" />
             <span className="text-sm font-semibold">Filters</span>
           </div>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setSidebarOpen(false)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setSidebarOpen(false)}
+          >
             <ChevronLeft className="h-4 w-4" />
-            <span className="sr-only">Close filters</span>
           </Button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          <div className="space-y-2">
-            <Label className="text-xs font-medium">Severity</Label>
-            <Select value={sevFilter} onValueChange={setSevFilter}>
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Severities</SelectItem>
-                <SelectItem value="critical">Critical</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="moderate">Moderate</SelectItem>
-                <SelectItem value="low">Low</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label className="text-xs font-medium">Category</Label>
-            <Select value={catFilter} onValueChange={setCatFilter}>
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                <SelectItem value="structural">Structural</SelectItem>
-                <SelectItem value="flooding">Flooding</SelectItem>
-                <SelectItem value="fire">Fire</SelectItem>
-                <SelectItem value="landslide">Landslide</SelectItem>
-                <SelectItem value="wind">Wind</SelectItem>
-                <SelectItem value="earthquake">Earthquake</SelectItem>
-                <SelectItem value="infrastructure">Infrastructure</SelectItem>
-                <SelectItem value="environmental">Environmental</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-3">
-            <Label className="text-xs font-medium">Overlays</Label>
-            <div className="flex items-center justify-between">
-              <Label className="text-xs text-muted-foreground">Facilities</Label>
-              <Switch checked={showFacilities} onCheckedChange={setShowFacilities} />
-            </div>
-            <div className="flex items-center justify-between">
-              <Label className="text-xs text-muted-foreground">Heatmap</Label>
-              <Switch checked={showHeatmap} onCheckedChange={setShowHeatmap} />
-            </div>
-          </div>
-
-          <div className="pt-2">
-            <p className="text-xs font-medium mb-2">Legend</p>
-            <div className="space-y-1.5">
-              {Object.entries(severityColor).map(([level, color]) => (
-                <div key={level} className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
-                  <span className="text-[11px] text-foreground capitalize">{level}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-muted/50 rounded-lg p-3">
-            <p className="text-xs font-medium mb-1">Stats</p>
-            <p className="text-[11px] text-muted-foreground">{filteredReports.length} incidents displayed</p>
-            <p className="text-[11px] text-muted-foreground">{facilities.length} facilities</p>
-          </div>
         </div>
       </div>
 
-      {/* Toggle sidebar button */}
-      {!sidebarOpen && (
-        <Button
-          variant="secondary"
-          size="icon"
-          className="absolute top-3 left-3 z-20 h-8 w-8 shadow-md"
-          onClick={() => setSidebarOpen(true)}
-        >
-          <ChevronRight className="h-4 w-4" />
-          <span className="sr-only">Open filters</span>
-        </Button>
-      )}
-
-      {/* Map */}
       <div className="flex-1 relative">
         <div ref={mapRef} className="absolute inset-0" />
 
-        {/* Selected report panel */}
         {selected && (
-          <div className="absolute top-3 right-3 z-10 w-72 bg-card/95 backdrop-blur-sm border border-border rounded-xl p-4 shadow-lg animate-in slide-in-from-right-5 duration-300">
+          <div className="absolute top-3 right-3 z-10 w-72 bg-card border rounded-xl p-4 shadow-lg">
             <div className="flex items-center justify-between mb-3">
-              <Badge variant="outline" className="text-[10px] capitalize">
+              <Badge variant="outline" className="text-xs capitalize">
                 {selected.severity}
               </Badge>
-              <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setSelected(null)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setSelected(null)}
+              >
                 <X className="h-3 w-3" />
-                <span className="sr-only">Close</span>
               </Button>
             </div>
 
-            <h3 className="text-sm font-semibold mb-1">{selected.title}</h3>
-            <p className="text-[11px] text-muted-foreground font-mono mb-3">{selected.id}</p>
+            <h3 className="text-sm font-semibold mb-1">
+              {selected.title}
+            </h3>
 
-            <div className="space-y-2 mb-3">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <MapPin className="h-3.5 w-3.5 shrink-0" />
+            <div className="space-y-2 mb-3 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-3.5 w-3.5" />
                 {selected.location.address}
               </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span className="capitalize">{selected.category}</span>
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {selected.category}
               </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Users className="h-3.5 w-3.5 shrink-0" />
+              <div className="flex items-center gap-2">
+                <Users className="h-3.5 w-3.5" />
                 {selected.peopleAffected} people affected
               </div>
             </div>
 
             <Button size="sm" className="w-full text-xs" asChild>
-              <Link href={`/reports/${selected.id}`}>View Full Report</Link>
+              <Link href={`/reports/${selected.id}`}>
+                View Full Report
+              </Link>
             </Button>
           </div>
         )}

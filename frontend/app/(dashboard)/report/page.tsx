@@ -107,23 +107,59 @@ export default function ReportPage() {
     )
   }, [])
 
-  // AI mock
+  // AI & Photos
+  const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [aiRunning, setAiRunning] = useState(false)
   const [aiDone, setAiDone] = useState(false)
   const [aiConfidence, setAiConfidence] = useState(0)
 
-  const runAiClassification = () => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      setPhotoFile(e.target.files[0])
+    }
+  }
+
+  const runAiClassification = async () => {
+    if (!photoFile) {
+      toast.error("Please select a photo first")
+      return
+    }
+
     setAiRunning(true)
-    setTimeout(() => {
-      const conf = 0.85 + Math.random() * 0.13
-      setAiConfidence(conf)
-      if (category) {
-        const severities: Severity[] = ["critical", "high", "moderate", "low"]
-        setSeverity(severities[Math.floor(Math.random() * 2)])
+    try {
+      const formData = new FormData()
+      formData.append("file", photoFile)
+
+      const token = sessionStorage.getItem("disaster_token")
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/ai/classify`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}` },
+        body: formData
+      })
+
+      if (!res.ok) throw new Error("AI classification failed")
+      const result = await res.json()
+
+      setAiConfidence(result.confidence)
+
+      // Auto-set category based on result class if string matching permits
+      if (result.damageClass) {
+        // e.g. mapping "major-damage" to the frontend Severities
+        let mappedSeverity: Severity = "low"
+        if (result.severityHint >= 75) mappedSeverity = "critical"
+        else if (result.severityHint >= 50) mappedSeverity = "high"
+        else if (result.severityHint >= 25) mappedSeverity = "moderate"
+
+        setSeverity(mappedSeverity)
       }
+
       setAiRunning(false)
       setAiDone(true)
-    }, 1500)
+      toast.success("AI Classification Complete", { description: result.classLabel })
+    } catch (err) {
+      toast.error("AI Analysis failed")
+      setAiRunning(false)
+    }
   }
 
   const handleSubmit = async () => {
@@ -192,8 +228,8 @@ export default function ReportPage() {
               <div className={cn(
                 "h-7 w-7 rounded-full flex items-center justify-center text-[10px] font-bold border-2 transition-all",
                 i < step ? "bg-primary border-primary text-primary-foreground" :
-                i === step ? "border-primary text-primary" :
-                "border-muted text-muted-foreground"
+                  i === step ? "border-primary text-primary" :
+                    "border-muted text-muted-foreground"
               )}>
                 {i < step ? <CheckCircle2 className="h-3.5 w-3.5" /> : i + 1}
               </div>
@@ -360,10 +396,18 @@ export default function ReportPage() {
                 <h3 className="text-lg font-semibold mb-1">Photo Documentation</h3>
                 <p className="text-sm text-muted-foreground">Upload images for AI classification</p>
               </div>
-              <div className="border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-primary/30 transition-colors">
+              <div className="relative border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-primary/30 transition-colors">
+                <input
+                  type="file"
+                  accept="image/jpeg, image/png"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  onChange={handleFileChange}
+                />
                 <Camera className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-                <p className="text-sm font-medium text-foreground mb-1">Drop images here or click to browse</p>
-                <p className="text-xs text-muted-foreground">Supports JPG, PNG up to 10MB each</p>
+                <p className="text-sm font-medium text-foreground mb-1">
+                  {photoFile ? photoFile.name : "Drop images here or click to browse"}
+                </p>
+                <p className="text-xs text-muted-foreground">Supports JPG, PNG up to 10MB</p>
               </div>
 
               {/* AI Classification */}
@@ -374,7 +418,7 @@ export default function ReportPage() {
                     <span className="text-sm font-semibold">AI Classification</span>
                   </div>
                   {!aiDone && !aiRunning && (
-                    <Button size="sm" variant="outline" onClick={runAiClassification} disabled={!category}>
+                    <Button size="sm" variant="outline" onClick={runAiClassification} disabled={!photoFile}>
                       Run AI Analysis
                     </Button>
                   )}

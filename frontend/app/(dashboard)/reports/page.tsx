@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { useSocket } from "@/hooks/useSocket"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -68,6 +69,30 @@ export default function ReportsPage() {
   useEffect(() => {
     fetchReports()
   }, [fetchReports])
+
+  const socket = useSocket()
+
+  useEffect(() => {
+    if (!socket) return
+
+    const handleNewAssessment = () => {
+      toast.info("New report received, refreshing list...")
+      fetchReports()
+    }
+
+    const handleAlert = (alertData: any) => {
+      toast.warning("Critical Alert Fired!", { description: alertData.message })
+      fetchReports()
+    }
+
+    socket.on("newAssessment", handleNewAssessment)
+    socket.on("alertFired", handleAlert)
+
+    return () => {
+      socket.off("newAssessment", handleNewAssessment)
+      socket.off("alertFired", handleAlert)
+    }
+  }, [socket, fetchReports])
 
   const totalPages = Math.ceil(total / limit)
 
@@ -252,8 +277,8 @@ export default function ReportsPage() {
                           <div className={cn(
                             "w-1 h-6 rounded-full shrink-0",
                             report.severity === "critical" ? "bg-destructive" :
-                            report.severity === "high" ? "bg-orange-500" :
-                            report.severity === "moderate" ? "bg-yellow-500" : "bg-success"
+                              report.severity === "high" ? "bg-orange-500" :
+                                report.severity === "moderate" ? "bg-yellow-500" : "bg-success"
                           )} />
                           {report.id}
                         </div>

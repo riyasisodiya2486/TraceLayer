@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/next"
 import { Toaster } from "sonner"
 import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/lib/auth"
+import "leaflet/dist/leaflet.css"
 import "./globals.css"
 
 const inter = Inter({ subsets: ["latin"] })

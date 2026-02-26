@@ -7,7 +7,7 @@ import { api } from "@/lib/api"
 interface AuthContextType {
   user: User | null
   isLoading: boolean
-  login: (email: string) => Promise<boolean>
+  login: (email: string, password?: string) => Promise<boolean>
   logout: () => void
   hasRole: (roles: UserRole[]) => boolean
 }
@@ -30,9 +30,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(false)
   }, [])
 
-  const login = useCallback(async (email: string) => {
+  const login = useCallback(async (email: string, password?: string) => {
     setIsLoading(true)
-    const found = await api.login(email)
+    const found = await api.login(email, password)
     if (found) {
       setUser(found)
       sessionStorage.setItem("disaster_user", JSON.stringify(found))
@@ -46,6 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     setUser(null)
     sessionStorage.removeItem("disaster_user")
+    sessionStorage.removeItem("disaster_token")
   }, [])
 
   const hasRole = useCallback(

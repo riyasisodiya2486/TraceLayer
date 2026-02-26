@@ -18,6 +18,7 @@ const demoAccounts = [
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("password123")
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const { user, login } = useAuth()
@@ -30,9 +31,9 @@ export default function LoginPage() {
     }
   }, [user, router])
 
-  const handleLogin = async (loginEmail: string) => {
+  const handleLogin = async (loginEmail: string, loginPassword?: string) => {
     setIsLoading(true)
-    const success = await login(loginEmail)
+    const success = await login(loginEmail, loginPassword || password)
     if (success) {
       toast.success("Welcome back", { description: "Redirecting to dashboard..." })
       // Navigation happens via the useEffect above once user state updates
@@ -103,7 +104,7 @@ export default function LoginPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              handleLogin(email)
+              handleLogin(email, password)
             }}
             className="space-y-5"
           >
@@ -125,7 +126,8 @@ export default function LoginPage() {
                   id="password"
                   type={showPassword ? "text" : "password"}
                   placeholder="Enter your password"
-                  defaultValue="demo1234"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   className="h-11 pr-10"
                 />
                 <button
@@ -158,7 +160,8 @@ export default function LoginPage() {
                 className="cursor-pointer hover:border-primary/30 transition-all duration-200 hover:shadow-sm"
                 onClick={() => {
                   setEmail(account.email)
-                  handleLogin(account.email)
+                  setPassword("password123") // Use the universal test password
+                  handleLogin(account.email, "password123")
                 }}
               >
                 <CardHeader className="p-4 pb-1">

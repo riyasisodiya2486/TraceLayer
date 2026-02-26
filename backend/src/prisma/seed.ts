@@ -61,7 +61,7 @@ async function main() {
     for (let i = 0; i < 5; i++) {
         mockAssessments.push({
             zoneId: zones[i % 3].id, userId: assessor.id, lat: jitter(zones[i % 3].lat), lng: jitter(zones[i % 3].lng), damageType: 'Structural',
-            structureDamage: 90, damageSeverity: 90, personsDamage: 85, infraDamage: 80,
+            structureDamage: 90, personsDamage: 85, infraDamage: 80,
             severityScore: calc(90, 90, 85, 80), notes: 'Building partially collapsed, major risk', status: AssessmentStatus.PENDING
         });
     }
@@ -70,7 +70,7 @@ async function main() {
     for (let i = 0; i < 6; i++) {
         mockAssessments.push({
             zoneId: zones[i % 3].id, userId: assessor.id, lat: jitter(zones[i % 3].lat), lng: jitter(zones[i % 3].lng), damageType: 'Flooding',
-            structureDamage: 70, damageSeverity: 72, personsDamage: 60, infraDamage: 65,
+            structureDamage: 70, personsDamage: 60, infraDamage: 65,
             severityScore: calc(70, 72, 60, 65), notes: 'Water levels rising rapidly.', status: AssessmentStatus.VERIFIED
         });
     }
@@ -79,7 +79,7 @@ async function main() {
     for (let i = 0; i < 6; i++) {
         mockAssessments.push({
             zoneId: zones[i % 3].id, userId: assessor.id, lat: jitter(zones[i % 3].lat), lng: jitter(zones[i % 3].lng), damageType: 'Fire',
-            structureDamage: 45, damageSeverity: 48, personsDamage: 35, infraDamage: 40,
+            structureDamage: 45, personsDamage: 35, infraDamage: 40,
             severityScore: calc(45, 48, 35, 40), notes: 'Small fire contained but smoke damage present.', status: AssessmentStatus.PENDING
         });
     }
@@ -88,7 +88,7 @@ async function main() {
     for (let i = 0; i < 3; i++) {
         mockAssessments.push({
             zoneId: zones[i % 3].id, userId: assessor.id, lat: jitter(zones[i % 3].lat), lng: jitter(zones[i % 3].lng), damageType: 'Electrical',
-            structureDamage: 15, damageSeverity: 18, personsDamage: 10, infraDamage: 12,
+            structureDamage: 15, personsDamage: 10, infraDamage: 12,
             severityScore: calc(15, 18, 10, 12), notes: 'Power lines down, no structural issues.', status: AssessmentStatus.VERIFIED
         });
     }

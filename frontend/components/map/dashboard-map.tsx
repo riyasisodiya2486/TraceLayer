@@ -38,10 +38,10 @@ export function DashboardMap({ reports, height = "100%" }: Props) {
 
       if (cancelled || !mapRef.current) return
 
-      const map = L.map(mapRef.current, {
+      const map = L.map(mapRef.current!, {
         zoomControl: false,
         attributionControl: false,
-      }).setView([34.05, -118.25], 11)
+      }).setView([22.9734, 78.6569], 5) // India center
 
       L.control.zoom({ position: "bottomright" }).addTo(map)
 
